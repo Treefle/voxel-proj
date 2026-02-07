@@ -1,0 +1,96 @@
+# Main scene setup for voxel engine
+# Instantiates camera, world, and destruction controller
+
+extends Node3D
+
+var voxel_world: Node3D
+
+func _ready() -> void:
+	var sep = ""
+	for _i in range(60):
+		sep += "="
+	
+	print("\n" + sep)
+	print("🎮 VOXEL ENGINE - INITIALIZING")
+	print(sep)
+	
+	# Create camera
+	var camera = Camera3D.new()
+	camera.global_position = Vector3(1, 1, 3)
+	camera.look_at(Vector3(0, 0, 0), Vector3.UP)
+	camera.current = true
+	camera.set_script(load("res://src/camera_controller.gd"))
+	add_child(camera)
+	print("✅ Camera created at: ", camera.global_position)
+	
+	# Add light for visibility
+	var light = DirectionalLight3D.new()
+	light.global_position = Vector3(5, 5, 5)
+	light.look_at(Vector3(0, 0, 0), Vector3.UP)
+	add_child(light)
+	print("✅ Light added")
+	
+	# Wait a frame for camera to be properly initialized
+	await get_tree().process_frame
+	
+	# Create voxel world (needs to be added before controller)
+	var voxel_world_node = Node3D.new()
+	voxel_world_node.set_script(load("res://src/voxel/voxel_world.gd"))
+	voxel_world_node.name = "VoxelWorld"
+	add_child(voxel_world_node)
+	
+	# Wait for world to initialize
+	await get_tree().process_frame
+	
+	voxel_world = voxel_world_node as Node3D
+	if voxel_world:
+		print("✅ VoxelWorld created")
+		voxel_world.voxels_destroyed.connect(_on_voxels_destroyed)
+	else:
+		printerr("❌ Failed to create VoxelWorld")
+	
+	# Create destruction controller
+	var destruction_controller = Node3D.new()
+	destruction_controller.set_script(load("res://src/destruction_controller.gd"))
+	destruction_controller.name = "DestructionController"
+	add_child(destruction_controller)
+	print("✅ DestructionController created")
+	
+	# Create performance monitor UI
+	var monitor = CanvasLayer.new()
+	monitor.set_script(load("res://src/performance_monitor.gd"))
+	monitor.name = "PerformanceMonitor"
+	add_child(monitor)
+	print("✅ Performance Monitor created")
+	
+	print(sep)
+	print("✅ Main scene initialized!")
+	print(sep + "\n")
+	
+	# Test input - spacebar to destroy
+	print("Press SPACEBAR to destroy voxels at camera")
+	print()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_SPACE:
+			_test_destruction()
+
+func _test_destruction() -> void:
+	if not voxel_world:
+		print("❌ VoxelWorld not ready")
+		return
+	
+	var camera = get_viewport().get_camera_3d()
+	if not camera:
+		print("❌ Camera not found")
+		return
+	
+	var center = camera.global_position - camera.global_transform.basis.z * 1.0
+	print("\n💥 Testing destruction at: ", center)
+	
+	var count = voxel_world.destroy_voxels_sphere(center, 0.5)
+	print("   Destroyed: %d voxels" % count)
+
+func _on_voxels_destroyed(count: int) -> void:
+	print("   [Event] Voxels destroyed: %d" % count)

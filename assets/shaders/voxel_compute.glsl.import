@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dky58tc74u2be"
+path="res://.godot/imported/voxel_compute.glsl-8c778e95ae108a78a1a47cf7429ab3d7.res"
+
+[deps]
+
+source_file="res://assets/shaders/voxel_compute.glsl"
+dest_files=["res://.godot/imported/voxel_compute.glsl-8c778e95ae108a78a1a47cf7429ab3d7.res"]
+
+[params]
+

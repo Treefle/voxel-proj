@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dq4xjf7w4udfg"
+path="res://.godot/imported/voxel_mesher.glsl-30badc5811e3c949a3d0f2709c463cdf.res"
+
+[deps]
+
+source_file="res://assets/shaders/voxel_mesher.glsl"
+dest_files=["res://.godot/imported/voxel_mesher.glsl-30badc5811e3c949a3d0f2709c463cdf.res"]
+
+[params]
+

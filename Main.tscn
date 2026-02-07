@@ -1,0 +1,37 @@
+[gd_scene format=3 uid="uid://nmd485e6ce5d"]
+
+[ext_resource type="Script" uid="uid://yaept508cyrl" path="res://src/voxel/chunk_mesh.gd" id="1_chunk"]
+[ext_resource type="PackedScene" uid="uid://d2n5iuyf4b76n" path="res://Player.tscn" id="2_player"]
+[ext_resource type="Script" uid="uid://hja7vbjh6b06" path="res://src/main_setup.gd" id="3_setup"]
+[ext_resource type="Script" path="res://src/world_view_controller.gd" id="4_view_controller"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMaterial")
+
+[sub_resource type="Environment" id="Environment"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_energy = 0.8
+
+[node name="Main" type="Node3D" unique_id=792653720]
+script = ExtResource("3_setup")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1679406328]
+environment = SubResource("Environment")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=422654350]
+transform = Transform3D(0.707107, -0.5, 0.5, 0, 0.866025, 0.5, -0.707107, -0.353553, 0.612372, 0, 20, 10)
+shadow_enabled = true
+
+[node name="ChunkMesh" type="MeshInstance3D" parent="." unique_id=601226628]
+script = ExtResource("1_chunk")
+
+[node name="Player" parent="." unique_id=94077468 instance=ExtResource("2_player")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50, 80, 50)
+
+[node name="WorldViewController" type="Node3D" parent="."]
+script = ExtResource("4_view_controller")
+
