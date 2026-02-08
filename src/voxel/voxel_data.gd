@@ -6,13 +6,17 @@ const WIDTH: int = 100
 const DEPTH: int = 100
 const HEIGHT: int = 100
 
-# Voxel types
+# Voxel types with texture mapping
 enum VoxelType {
 	AIR = 0,
 	STONE = 1,
 	GRASS = 2,
 	DIRT = 3,
+	TREE_LEAVES = 4,
 }
+
+# Block type to texture file mapping
+var texture_manager: TextureManager
 
 # Flat array storage (more memory efficient than 3D array)
 var voxel_data: PackedByteArray = PackedByteArray()
@@ -24,6 +28,9 @@ var noise: FastNoiseLite
 const CACHE_FILE: String = "user://voxel_world_cache.bin"
 
 func _init() -> void:
+	# Initialize texture manager
+	texture_manager = TextureManager.new()
+	
 	# Try to load from cache first
 	if ResourceLoader.exists(CACHE_FILE):
 		print("📦 Loading world from cache...")
@@ -74,6 +81,20 @@ func get_voxel(x: int, y: int, z: int) -> int:
 		return VoxelType.AIR  # Out of bounds = air
 	
 	return voxel_data[index]
+
+## Get the texture color for a voxel at position (x, y, z)
+func get_voxel_color(x: int, y: int, z: int) -> Color:
+	var voxel_type = get_voxel(x, y, z)
+	if texture_manager:
+		return texture_manager.get_block_color(voxel_type)
+	return Color.WHITE
+
+## Get the UV rectangle for a voxel type (for texture atlas)
+func get_voxel_uv_rect(x: int, y: int, z: int) -> Vector4:
+	var voxel_type = get_voxel(x, y, z)
+	if texture_manager:
+		return texture_manager.get_block_uv_rect(voxel_type)
+	return Vector4(0.0, 0.0, 1.0, 1.0)  # Full quad
 
 ## Generate terrain using 2D Perlin noise heightmap with smoothing
 func generate_terrain() -> void:

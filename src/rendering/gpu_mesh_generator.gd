@@ -16,4 +16,5 @@ func generate_mesh_gpu(octree: VoxelOctree, region: AABB, voxel_size: float) -> 
 	var marching_cubes = MarchingCubes.new()
 	var vertices = PackedVector3Array()
 	var indices = PackedInt32Array()
-	return marching_cubes.generate_mesh(octree, region, voxel_size, vertices, indices)
+	var uvs = PackedVector2Array()
+	return marching_cubes.generate_mesh(octree, region, voxel_size, vertices, indices, uvs)

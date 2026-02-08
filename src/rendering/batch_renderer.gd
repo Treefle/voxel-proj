@@ -24,13 +24,15 @@ func _ready() -> void:
 		printerr("BatchRenderer: VoxelWorld not found")
 		return
 	
-	# Create shared material for all chunks
+	# Create shared material with solid vibrant color for testing
 	batch_material = StandardMaterial3D.new()
-	batch_material.albedo_color = Color(0.8, 0.8, 0.8, 1.0)
-	batch_material.metallic = 0.2
-	batch_material.metallic_specular = 0.5
-	batch_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED  # Faster for voxels, no lighting
-	batch_material.cull_mode = BaseMaterial3D.CULL_BACK  # Cull back-facing triangles
+	batch_material.albedo_color = Color(0.1, 1.0, 0.2, 1.0)  # Bright lime green - easy to verify
+	batch_material.metallic = 0.0
+	batch_material.roughness = 0.8
+	batch_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	batch_material.cull_mode = BaseMaterial3D.CULL_BACK
+	
+	print("✅ BatchRenderer material: BRIGHT LIME GREEN (0.1, 1.0, 0.2)")
 	
 	# Create mesh instance
 	mesh_instance = MeshInstance3D.new()
@@ -41,7 +43,7 @@ func _ready() -> void:
 	shared_mesh = BoxMesh.new()
 	shared_mesh.size = Vector3.ONE * 0.0254  # 1 voxel
 	
-	print("✅ Batch Renderer initialized - GPU instancing enabled")
+	print("✅ Batch Renderer initialized - Solid color rendering enabled")
 
 func _process(delta: float) -> void:
 	if not voxel_world:

@@ -9,9 +9,10 @@ var debug_frame_counter: int = 0
 const DEBUG_PRINT_INTERVAL: int = 30  # Only print every 30 frames
 
 ## Generate mesh from voxel octree in a region using face culling
-func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertices: PackedVector3Array, indices: PackedInt32Array) -> Mesh:
+func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertices: PackedVector3Array, indices: PackedInt32Array, uvs: PackedVector2Array) -> Mesh:
 	vertices.clear()
 	indices.clear()
+	uvs.clear()
 	
 	if octree == null:
 		printerr("⚠️ Marching cubes: octree is null!")
@@ -35,7 +36,8 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 				var world_voxel_pos = Vector3(x, y, z) * voxel_size
 				# Local position for mesh generation (relative to chunk, subtract chunk origin)
 				var local_voxel_pos = world_voxel_pos - min_pos
-				if octree.get_voxel(world_voxel_pos) != 1:
+				var voxel_id = octree.get_voxel(world_voxel_pos)
+				if voxel_id != 1:
 					empty_count += 1
 					continue
 				
@@ -43,6 +45,13 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 				var base = local_voxel_pos
 				var size = voxel_size
 				var idx = vertices.size()
+				
+				# Get UV coordinates for this block type (default to full quad if not available)
+				var uv_rect = _get_uv_rect_for_voxel(octree, world_voxel_pos)
+				var u_min = uv_rect.x
+				var v_min = uv_rect.y
+				var u_max = uv_rect.z
+				var v_max = uv_rect.w
 				
 				# Early exit: if all 6 neighbors are solid, skip (completely internal voxel)
 				if octree.get_voxel(world_voxel_pos + Vector3(size, 0, 0)) == 1 and \
@@ -59,6 +68,7 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 					vertices.append(base + Vector3(size, 0, size))
 					vertices.append(base + Vector3(size, size, size))
 					vertices.append(base + Vector3(size, size, 0))
+					uvs.append_array([Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)])
 					indices.append_array([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3])
 					idx += 4
 				
@@ -68,6 +78,7 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 					vertices.append(base + Vector3(0, 0, 0))
 					vertices.append(base + Vector3(0, size, 0))
 					vertices.append(base + Vector3(0, size, size))
+					uvs.append_array([Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)])
 					indices.append_array([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3])
 					idx += 4
 				
@@ -77,6 +88,7 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 					vertices.append(base + Vector3(0, size, size))
 					vertices.append(base + Vector3(size, size, size))
 					vertices.append(base + Vector3(size, size, 0))
+					uvs.append_array([Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)])
 					indices.append_array([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3])
 					idx += 4
 				
@@ -86,6 +98,7 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 					vertices.append(base + Vector3(0, 0, 0))
 					vertices.append(base + Vector3(size, 0, 0))
 					vertices.append(base + Vector3(size, 0, size))
+					uvs.append_array([Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)])
 					indices.append_array([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3])
 					idx += 4
 				
@@ -95,6 +108,7 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 					vertices.append(base + Vector3(size, 0, size))
 					vertices.append(base + Vector3(size, size, size))
 					vertices.append(base + Vector3(0, size, size))
+					uvs.append_array([Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)])
 					indices.append_array([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3])
 					idx += 4
 				
@@ -104,6 +118,7 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 					vertices.append(base + Vector3(0, 0, 0))
 					vertices.append(base + Vector3(0, size, 0))
 					vertices.append(base + Vector3(size, size, 0))
+					uvs.append_array([Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)])
 					indices.append_array([idx, idx + 1, idx + 2, idx, idx + 2, idx + 3])
 	
 	# Create mesh
@@ -113,6 +128,7 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_INDEX] = indices
+		arrays[Mesh.ARRAY_TEX_UV] = uvs if uvs.size() > 0 else _generate_default_uvs(vertices.size())
 		
 		# Calculate normals for proper back-face culling
 		# For each face quad (4 vertices, 2 triangles), calculate the face normal
@@ -122,6 +138,21 @@ func generate_mesh(octree: VoxelOctree, region: AABB, voxel_size: float, vertice
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	
 	return mesh
+
+## Get UV rect for a voxel (queries voxel type to determine texture)
+func _get_uv_rect_for_voxel(octree: VoxelOctree, world_pos: Vector3) -> Vector4:
+	# Get voxel type from octree (defaults to texture atlas 0,0 if unavailable)
+	# For now, return a default full-quad UV (0, 0, 1, 1)
+	# This can be extended to look up proper UVs based on voxel type
+	return Vector4(0.0, 0.0, 1.0, 1.0)
+
+## Generate default UVs if not provided
+func _generate_default_uvs(vertex_count: int) -> PackedVector2Array:
+	var default_uvs = PackedVector2Array()
+	# Default to full quad for each 4-vertex block
+	for i in range(0, vertex_count, 4):
+		default_uvs.append_array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+	return default_uvs
 
 ## Calculate normals for face culling
 func _calculate_face_normals(vertices: PackedVector3Array, indices: PackedInt32Array) -> PackedVector3Array:

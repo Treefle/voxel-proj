@@ -1,8 +1,14 @@
 extends MeshInstance3D
 class_name ChunkMesh
 
+const TextureAtlasGenerator = preload("res://src/rendering/texture_atlas_generator.gd")
+
 # Reference to voxel data
 var voxel_data: VoxelData
+
+# Texture atlas
+var texture_atlas: Texture2D
+var textured_material: StandardMaterial3D
 
 # Voxel size in world units
 const VOXEL_SIZE: float = 1.0
@@ -34,12 +40,26 @@ func _ready() -> void:
 	if voxel_data == null:
 		voxel_data = VoxelData.new()
 	
+	# Generate texture atlas from individual block textures
+	print("📦 Generating texture atlas...")
+	texture_atlas = TextureAtlasGenerator.generate_atlas()
+	
+	# Create material with texture atlas
+	textured_material = StandardMaterial3D.new()
+	textured_material.albedo_color = Color.WHITE  # Ensure default color is white, not black
+	textured_material.albedo_texture = texture_atlas
+	textured_material.metallic = 0.0
+	textured_material.roughness = 0.8
+	textured_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	textured_material.cull_mode = BaseMaterial3D.CULL_BACK
+	self.material_override = textured_material
+	
 	# Start mesh generation in background thread
 	if not mesh_generated:
 		mesh_thread = Thread.new()
 		mesh_thread.start(Callable(self, "_generate_mesh_threaded"))
 	
-	print("✅ ChunkMesh ready - mesh generating in background thread")
+	print("✅ ChunkMesh ready - texture atlas loaded, mesh generating in background thread")
 
 ## Check if mesh thread is done and apply it
 func _process(_delta: float) -> void:
@@ -190,13 +210,17 @@ func _add_collision_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face
 	
 	return vertex_count + 4
 
-## Add a single face to the mesh
-func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: String, voxel_id: int, vertex_count: int, height: int) -> int:
+## Add a single face to the mesh with texture atlas UVs
+func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: String, voxel_id: int, vertex_count: int, _height: int) -> int:
 	var pos = Vector3(x, y, z) * VOXEL_SIZE
 	var size = VOXEL_SIZE
 	
-	# Get color based on height (green spectrum)
-	var color = _get_height_color(height)
+	# Get UV rect for this voxel type in the atlas (2x2 grid)
+	var uv_rect = _get_atlas_uv_rect(voxel_id)
+	var u_min = uv_rect.x
+	var v_min = uv_rect.y
+	var u_max = uv_rect.z
+	var v_max = uv_rect.w
 	
 	# Define vertices for each face (counter-clockwise from outside)
 	var vertices: Array[Vector3] = []
@@ -210,7 +234,7 @@ func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: Str
 				pos + Vector3(size, 0, 0),
 				pos + Vector3(size, 0, size),
 			]
-			uv_coords = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+			uv_coords = [Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)]
 		
 		"left":  # -X face
 			vertices = [
@@ -219,7 +243,7 @@ func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: Str
 				pos + Vector3(0, size, size),
 				pos + Vector3(0, 0, size),
 			]
-			uv_coords = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+			uv_coords = [Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max), Vector2(u_min, v_max)]
 		
 		"top":  # +Y face
 			vertices = [
@@ -228,7 +252,7 @@ func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: Str
 				pos + Vector3(size, size, size),
 				pos + Vector3(0, size, size),
 			]
-			uv_coords = [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+			uv_coords = [Vector2(u_min, v_max), Vector2(u_max, v_max), Vector2(u_max, v_min), Vector2(u_min, v_min)]
 		
 		"bottom":  # -Y face
 			vertices = [
@@ -237,7 +261,7 @@ func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: Str
 				pos + Vector3(size, 0, size),
 				pos + Vector3(0, 0, size),
 			]
-			uv_coords = [Vector2(0, 1), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1)]
+			uv_coords = [Vector2(u_min, v_max), Vector2(u_min, v_min), Vector2(u_max, v_min), Vector2(u_max, v_max)]
 		
 		"front":  # +Z face
 			vertices = [
@@ -246,7 +270,7 @@ func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: Str
 				pos + Vector3(0, size, size),
 				pos + Vector3(size, size, size),
 			]
-			uv_coords = [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+			uv_coords = [Vector2(u_min, v_max), Vector2(u_max, v_max), Vector2(u_max, v_min), Vector2(u_min, v_min)]
 		
 		"back":  # -Z face
 			vertices = [
@@ -255,14 +279,13 @@ func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: Str
 				pos + Vector3(size, size, 0),
 				pos + Vector3(0, size, 0),
 			]
-			uv_coords = [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
+			uv_coords = [Vector2(u_min, v_max), Vector2(u_max, v_max), Vector2(u_max, v_min), Vector2(u_min, v_min)]
 	
-	# Add vertices with normals, UV, and color
+	# Add vertices with normals and UV (no colors - using texture instead)
 	var face_normal = FACES[face_name]["normal"]
 	for i in range(vertices.size()):
 		surface_tool.set_normal(face_normal)
 		surface_tool.set_uv(uv_coords[i])
-		surface_tool.set_color(color)
 		surface_tool.add_vertex(vertices[i])
 	
 	# Add triangle indices (two triangles per face)
@@ -276,34 +299,42 @@ func _add_face(surface_tool: SurfaceTool, x: int, y: int, z: int, face_name: Str
 	
 	return vertex_count + 4
 
-## Get color based on height (green spectrum)
-func _get_height_color(height: int) -> Color:
-	# Normalize height to 0-1 range
-	var normalized = float(height) / float(VoxelData.HEIGHT)
+## Get UV rectangle for a voxel type in the texture atlas
+## Atlas layout (2x2):
+## (0,0): AIR    | (1,0): STONE
+## (0,1): GRASS  | (1,1): DIRT
+func _get_atlas_uv_rect(voxel_type: int) -> Vector4:
+	var tile_size = 0.5  # Each tile is 0.5x0.5 in a 2x2 grid
 	
-	# Green spectrum: dark green at bottom, bright green at top
-	# Dark green (0, 0.5, 0) -> Bright green (0, 1, 0) -> Yellow-green (0.5, 1, 0)
-	if normalized < 0.33:
-		# Dark green to medium green
-		return Color(0, 0.5 + (normalized / 0.33) * 0.5, 0, 1.0)
-	elif normalized < 0.66:
-		# Medium green to bright green
-		return Color(0, 1.0, 0, 1.0).lerp(Color(0.3, 1.0, 0, 1.0), (normalized - 0.33) / 0.33)
-	else:
-		# Bright green to yellow-green
-		return Color(0.3, 1.0, 0, 1.0).lerp(Color(0.6, 1.0, 0, 1.0), (normalized - 0.66) / 0.34)
+	var grid_x = 0
+	var grid_y = 0
+	
+	match voxel_type:
+		VoxelData.VoxelType.AIR:
+			grid_x = 0
+			grid_y = 0
+		VoxelData.VoxelType.STONE:
+			grid_x = 1
+			grid_y = 0
+		VoxelData.VoxelType.GRASS:
+			grid_x = 0
+			grid_y = 1
+		VoxelData.VoxelType.DIRT:
+			grid_x = 1
+			grid_y = 1
+		_:
+			# Default to stone for unknown types
+			grid_x = 1
+			grid_y = 0
+	
+	var u_min = grid_x * tile_size
+	var v_min = grid_y * tile_size
+	var u_max = u_min + tile_size
+	var v_max = v_min + tile_size
+	
+	return Vector4(u_min, v_min, u_max, v_max)
 
 ## Get color for voxel type (legacy)
-func _get_voxel_color(voxel_id: int) -> Color:
-	match voxel_id:
-		VoxelData.VoxelType.GRASS:
-			return Color.GREEN
-		VoxelData.VoxelType.DIRT:
-			return Color(0.6, 0.4, 0.2, 1.0)  # Brown
-		VoxelData.VoxelType.STONE:
-			return Color(0.5, 0.5, 0.5, 1.0)  # Gray
-		_:
-			return Color.WHITE
 
 ## Update collision around player position (dynamic loading)
 func update_collision_near_player(player_pos: Vector3) -> void:
@@ -398,3 +429,8 @@ func regenerate() -> void:
 	clear_mesh()
 	generate_mesh()
 	# Dynamic collision will be updated in _process
+## Get reference to voxel data (for external systems like grass spawner)
+func get_voxel_data() -> VoxelData:
+	if voxel_data == null:
+		voxel_data = VoxelData.new()
+	return voxel_data

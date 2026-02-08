@@ -1,9 +1,11 @@
 [gd_scene format=3 uid="uid://nmd485e6ce5d"]
 
 [ext_resource type="Script" uid="uid://yaept508cyrl" path="res://src/voxel/chunk_mesh.gd" id="1_chunk"]
+[ext_resource type="Script" uid="uid://cyawti5yiml1p" path="res://src/rendering/grass_spawner.gd" id="2_fos0i"]
 [ext_resource type="PackedScene" uid="uid://d2n5iuyf4b76n" path="res://Player.tscn" id="2_player"]
+[ext_resource type="Script" uid="uid://drtqxc5846gpi" path="res://src/rendering/tree_spawner.gd" id="2_tree"]
 [ext_resource type="Script" uid="uid://hja7vbjh6b06" path="res://src/main_setup.gd" id="3_setup"]
-[ext_resource type="Script" path="res://src/world_view_controller.gd" id="4_view_controller"]
+[ext_resource type="Script" uid="uid://bcm0dmrmtemke" path="res://src/world_view_controller.gd" id="4_view_controller"]
 
 [sub_resource type="ProceduralSkyMaterial" id="SkyMaterial"]
 
@@ -14,7 +16,7 @@ sky_material = SubResource("SkyMaterial")
 background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 2
-ambient_light_energy = 0.8
+ambient_light_energy = 1.4
 
 [node name="Main" type="Node3D" unique_id=792653720]
 script = ExtResource("3_setup")
@@ -24,14 +26,24 @@ environment = SubResource("Environment")
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=422654350]
 transform = Transform3D(0.707107, -0.5, 0.5, 0, 0.866025, 0.5, -0.707107, -0.353553, 0.612372, 0, 20, 10)
+light_color = Color(0.9834092, 0.9279306, 0.7110593, 1)
+light_indirect_energy = 5.0
 shadow_enabled = true
+shadow_bias = 0.425
+shadow_opacity = 0.8
 
 [node name="ChunkMesh" type="MeshInstance3D" parent="." unique_id=601226628]
 script = ExtResource("1_chunk")
 
 [node name="Player" parent="." unique_id=94077468 instance=ExtResource("2_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50, 80, 50)
+mouse_sensitivity = 0.1
 
-[node name="WorldViewController" type="Node3D" parent="."]
+[node name="WorldViewController" type="Node3D" parent="." unique_id=1303920127]
 script = ExtResource("4_view_controller")
 
+[node name="Node3D" type="Node3D" parent="." unique_id=496169142]
+script = ExtResource("2_fos0i")
+
+[node name="TreeSpawner" type="Node3D" parent="." unique_id=496169143]
+script = ExtResource("2_tree")

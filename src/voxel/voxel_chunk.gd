@@ -42,8 +42,10 @@ var marching_cubes: GreedyMesher = null  # Greedy mesher for optimal vertex redu
 # Preallocated mesh data (reused between frames)
 var reusable_vertices: PackedVector3Array = []
 var reusable_indices: PackedInt32Array = []
+var reusable_uvs: PackedVector2Array = []
 const PREALLOCATED_VERTICES: int = 65536  # Max vertices per chunk (plenty of room for destruction)
 const PREALLOCATED_INDICES: int = 131072  # Max indices per chunk (plenty of room)
+const PREALLOCATED_UVS: int = 65536  # UV coordinates (one per vertex)
 
 # Physics cleanup optimization
 var cleanup_frame_counter: int = 0
@@ -92,6 +94,7 @@ func _initialize_chunk() -> void:
 	# Preallocate mesh data arrays (reused every frame)
 	reusable_vertices.resize(PREALLOCATED_VERTICES)
 	reusable_indices.resize(PREALLOCATED_INDICES)
+	reusable_uvs.resize(PREALLOCATED_UVS)
 	
 	# Initialize voxel cache - count solid voxels after generation
 	cached_voxel_count = _count_solid_voxels()
@@ -501,7 +504,7 @@ func _threaded_generate_mesh() -> Mesh:
 	
 	# Call marching cubes with preallocated arrays
 	# Pass by reference so it clears and reuses them
-	var result = marching_cubes.generate_mesh(octree, chunk_bounds, VOXEL_SIZE, reusable_vertices, reusable_indices)
+	var result = marching_cubes.generate_mesh(octree, chunk_bounds, VOXEL_SIZE, reusable_vertices, reusable_indices, reusable_uvs)
 	
 	# Clear neighbors after use to avoid memory issues
 	marching_cubes.neighbor_octrees.clear()
@@ -555,14 +558,35 @@ func _get_shared_material() -> Material:
 		if batch_renderer:
 			# Try to get batch_material property
 			if batch_renderer.get("batch_material"):
+				if randf() < 0.05:  # Log 5% of the time
+					print("📌 Chunk using BatchRenderer material")
 				return batch_renderer.get("batch_material")
 	
-	# Fallback: create local material
+	# Fallback: create textured material using TextureManager
+	print("📌 Creating local textured material for chunk")
+	var texture_manager = TextureManager.new()
 	var material = StandardMaterial3D.new()
-	material.albedo_color = Color(0.8, 0.8, 0.8, 1.0)
-	material.metallic = 0.2
-	material.metallic_specular = 0.5
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED  # Faster rendering
+	
+	# Try to load grass texture
+	var grass_texture_path = texture_manager.get_block_texture_path(2)  # 2 = GRASS
+	if grass_texture_path != "":
+		if FileAccess.file_exists(grass_texture_path):
+			print("  ✅ Grass texture exists, loading: %s" % grass_texture_path)
+			var texture = load(grass_texture_path) as Texture2D
+			if texture:
+				material.albedo_texture = texture
+				print("  ✅ Texture assigned to material!")
+		else:
+			print("  ⚠️  Grass texture file not found: %s" % grass_texture_path)
+	else:
+		print("  ⚠️  Grass texture path is empty")
+	
+	# Set fallback color
+	material.albedo_color = texture_manager.get_block_color(2)  # Grass green
+	material.metallic = 0.1
+	material.metallic_specular = 0.3
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	material.cull_mode = BaseMaterial3D.CULL_BACK
 	return material
 
 ## Regenerate mesh from octree data
@@ -600,19 +624,14 @@ func _regenerate_mesh() -> void:
 			if randf() < 0.01 and neighbor_count > 0:
 				print("🔗 Regenerate Chunk %s: Found %d neighbors for seaming" % [chunk_position, neighbor_count])
 		
-		generated_mesh = marching_cubes.generate_mesh(octree, chunk_bounds, VOXEL_SIZE, reusable_vertices, reusable_indices)
-		
-		# Clear neighbors after use to avoid memory issues
-		marching_cubes.neighbor_octrees.clear()
+		generated_mesh = marching_cubes.generate_mesh(octree, chunk_bounds, VOXEL_SIZE, reusable_vertices, reusable_indices, reusable_uvs)
 	
 	if generated_mesh:
 		mesh_instance.mesh = generated_mesh
 		
-		# Ensure mesh has material for visibility
-		if not mesh_instance.get_surface_override_material(0):
-			var material = StandardMaterial3D.new()
-			material.albedo_color = Color(0.8, 0.8, 0.8, 1.0)
-			material.metallic = 0.2
+		# Apply textured material
+		var material = _get_shared_material()
+		if material:
 			mesh_instance.set_surface_override_material(0, material)
 		
 		# Update collision shape (simplified - use convex decomposition in production)
