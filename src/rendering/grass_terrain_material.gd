@@ -39,6 +39,27 @@ static func create_grass_materials() -> Dictionary:
 		material.set_shader_parameter("wind_speed", 1.0 + variant * 0.2)
 		material.set_shader_parameter("wind_frequency", 0.3)
 		
+		# Procedural color modularity (slightly different per variant)
+		match variant:
+			0:
+				material.set_shader_parameter("color_variation_strength", 0.45)
+				material.set_shader_parameter("patch_scale", 0.28)
+				material.set_shader_parameter("patch_contrast", 1.1)
+				material.set_shader_parameter("hue_variation_strength", 0.12)
+				material.set_shader_parameter("dryness_variation_strength", 0.18)
+			1:
+				material.set_shader_parameter("color_variation_strength", 0.35)
+				material.set_shader_parameter("patch_scale", 0.22)
+				material.set_shader_parameter("patch_contrast", 1.0)
+				material.set_shader_parameter("hue_variation_strength", 0.08)
+				material.set_shader_parameter("dryness_variation_strength", 0.12)
+			2:
+				material.set_shader_parameter("color_variation_strength", 0.25)
+				material.set_shader_parameter("patch_scale", 0.2)
+				material.set_shader_parameter("patch_contrast", 0.9)
+				material.set_shader_parameter("hue_variation_strength", 0.05)
+				material.set_shader_parameter("dryness_variation_strength", 0.08)
+		
 		# Load or generate grass textures
 		print("    Loading textures...")
 		var tex1 = _get_grass_texture(variant, 0)
@@ -62,9 +83,9 @@ static func create_grass_materials() -> Dictionary:
 				material.set_shader_parameter("grass_color", Vector3(0.35, 0.75, 0.25))
 				print("✅ Grass variant 1 (tall grass) - color: dark green")
 			2:
-				material.set_shader_parameter("flower_color", Vector3(1.0, 0.3, 0.5))
-				material.set_shader_parameter("berry_color", Vector3(0.8, 0.2, 0.2))
-				print("✅ Grass variant 2 (flowers/berries)")
+				material.set_shader_parameter("flower_color", Vector3(1.0, 0.95, 0.85))
+				material.set_shader_parameter("berry_color", Vector3(1.0, 0.85, 0.2))
+				print("✅ Grass variant 2 (small flowers)")
 		
 		mats[variant] = material
 		print("  ✅ Variant " + str(variant) + " created")
@@ -154,7 +175,7 @@ static func _generate_grass_texture(_variant: int, index: int) -> Texture2D:
 						image.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
 		
 		2:
-			# Flowers/berries - green leaves with pink berries on top
+			# Small flowers - green leaves with subtle white/yellow patches
 			# First create green leaf base
 			for y in range(size):
 				for x in range(size):
@@ -174,20 +195,24 @@ static func _generate_grass_texture(_variant: int, index: int) -> Texture2D:
 					else:
 						image.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
 			
-			# Add pink berry spots on top
-			for i in range(int(float(size * size) / 120.0)):
+			# Add larger white/yellow flower patches (less dense)
+			for i in range(int(float(size * size) / 420.0)):
 				var cx = randi() % size
 				var cy = randi() % size
-				# Create berry spots with soft edges
-				for dx in range(-6, 7):
-					for dy in range(-6, 7):
+				# Create tiny flower clusters with soft edges
+				for dx in range(-5, 6):
+					for dy in range(-5, 6):
 						var nx = cx + dx
 						var ny = cy + dy
 						if nx >= 0 and nx < size and ny >= 0 and ny < size:
 							var dist = sqrt(float(dx*dx + dy*dy))
-							if dist < 6.0:
-								var berry_alpha = max(0.0, 1.0 - dist / 6.0) * 0.75
-								# Muted dusty pink/mauve
-								image.set_pixel(nx, ny, Color(0.78, 0.45, 0.58, berry_alpha))
+							if dist < 5.0:
+								var flower_alpha = max(0.0, 1.0 - dist / 5.0) * 0.6
+								# White petals with yellow center bias
+								var yellow_bias = clamp((1.0 - dist / 5.0) * 0.6, 0.0, 0.6)
+								var r = 1.0
+								var g = 0.95 + yellow_bias * 0.05
+								var b = 0.88 - yellow_bias * 0.25
+								image.set_pixel(nx, ny, Color(r, g, b, flower_alpha))
 	
 	return ImageTexture.create_from_image(image)

@@ -21,6 +21,11 @@ var octree: VoxelOctree
 var chunk_bounds: AABB
 var is_dirty: bool = true
 var generated_mesh: Mesh
+var should_generate_mesh: bool = false
+var is_rendered: bool = false
+var lod_level: int = 0
+var mesh_voxel_size: float = VOXEL_SIZE
+var collision_enabled: bool = true
 
 # Terrain data (height map for fast queries)
 var terrain_height_map: Dictionary = {}  # Vector2i(x,z) -> height in meters
@@ -123,6 +128,30 @@ func _initialize_chunk() -> void:
 func mark_ready_for_mesh_generation() -> void:
 	is_dirty = true
 
+## Control whether this chunk should generate meshes and be rendered
+func set_processing_state(should_process: bool, should_render: bool) -> void:
+	should_generate_mesh = should_process
+	is_rendered = should_render
+	if mesh_instance:
+		mesh_instance.visible = should_render
+	if collision_shape:
+		collision_shape.disabled = not collision_enabled
+
+## Set LOD level (0 = full, 1 = medium, 2 = coarse)
+func set_lod_level(new_lod: int) -> void:
+	var clamped = clampi(new_lod, 0, 2)
+	if clamped == lod_level:
+		return
+	lod_level = clamped
+	mesh_voxel_size = VOXEL_SIZE * pow(2.0, float(lod_level))
+	collision_enabled = lod_level == 0
+	if collision_shape:
+		collision_shape.disabled = not collision_enabled
+	# Force mesh regeneration when LOD changes
+	is_dirty = true
+	if randf() < 0.05:
+		print("🧩 %s LOD=%d (voxel=%.4f, collision=%s)" % [name, lod_level, mesh_voxel_size, str(collision_enabled)])
+
 func _notification(what: int) -> void:
 	# Clean up threads when chunk is freed
 	if what == NOTIFICATION_PREDELETE:
@@ -206,12 +235,12 @@ func _process(_delta: float) -> void:
 		# else: wait for a terrain thread to free up
 	
 	# Start new mesh generation if dirty and not already generating
-	# But only after terrain is generated
-	if is_initialized and is_dirty and not is_generating_mesh and not is_generating_terrain:
+	# But only after terrain is generated and this chunk is within processing range
+	if is_initialized and is_dirty and should_generate_mesh and not is_generating_mesh and not is_generating_terrain:
 		is_dirty = false
 		is_generating_mesh = true
 		if randf() < 0.1:  # Print for 10% of chunks to reduce spam
-			print("🧬 %s: Starting mesh generation (init=%s)" % [name, is_initialized])
+			print("🧬 %s: Starting mesh generation (LOD=%d, voxel=%.4f, init=%s)" % [name, lod_level, mesh_voxel_size, is_initialized])
 		_start_mesh_generation_threads()
 	
 	# Periodic physics cleanup (only every N frames)
@@ -504,7 +533,7 @@ func _threaded_generate_mesh() -> Mesh:
 	
 	# Call marching cubes with preallocated arrays
 	# Pass by reference so it clears and reuses them
-	var result = marching_cubes.generate_mesh(octree, chunk_bounds, VOXEL_SIZE, reusable_vertices, reusable_indices, reusable_uvs)
+	var result = marching_cubes.generate_mesh(octree, chunk_bounds, mesh_voxel_size, reusable_vertices, reusable_indices)
 	
 	# Clear neighbors after use to avoid memory issues
 	marching_cubes.neighbor_octrees.clear()
@@ -525,7 +554,7 @@ func _apply_mesh(mesh: Mesh) -> void:
 	if generated_mesh:
 		mesh_instance.mesh = generated_mesh
 		if randf() < 0.05:  # Print for 5% of meshes
-			print("✅ %s: Mesh applied (%d vertices)" % [name, generated_mesh.get_surface_count()])
+			print("✅ %s: Mesh applied (LOD=%d, surfaces=%d)" % [name, lod_level, generated_mesh.get_surface_count()])
 		var surface_count = generated_mesh.get_surface_count()
 		if surface_count > 0:
 			var arrays = generated_mesh.surface_get_arrays(0)
@@ -541,9 +570,14 @@ func _apply_mesh(mesh: Mesh) -> void:
 			mesh_instance.set_surface_override_material(0, shared_material)
 			
 			# Use simple box collision for performance (convex shape is expensive)
-			var box_shape = BoxShape3D.new()
-			box_shape.size = Vector3.ONE * CHUNK_SIZE
-			collision_shape.shape = box_shape
+			if collision_enabled:
+				var box_shape = BoxShape3D.new()
+				box_shape.size = Vector3.ONE * CHUNK_SIZE
+				collision_shape.shape = box_shape
+				collision_shape.disabled = false
+			else:
+				collision_shape.shape = null
+				collision_shape.disabled = true
 		else:
 			cached_vertex_count = 0
 	
@@ -624,7 +658,7 @@ func _regenerate_mesh() -> void:
 			if randf() < 0.01 and neighbor_count > 0:
 				print("🔗 Regenerate Chunk %s: Found %d neighbors for seaming" % [chunk_position, neighbor_count])
 		
-		generated_mesh = marching_cubes.generate_mesh(octree, chunk_bounds, VOXEL_SIZE, reusable_vertices, reusable_indices, reusable_uvs)
+		generated_mesh = marching_cubes.generate_mesh(octree, chunk_bounds, mesh_voxel_size, reusable_vertices, reusable_indices)
 	
 	if generated_mesh:
 		mesh_instance.mesh = generated_mesh
@@ -635,9 +669,14 @@ func _regenerate_mesh() -> void:
 			mesh_instance.set_surface_override_material(0, material)
 		
 		# Update collision shape (simplified - use convex decomposition in production)
-		var shape = mesh_instance.mesh.create_convex_shape()
-		if shape:
-			collision_shape.shape = shape
+		if collision_enabled:
+			var shape = mesh_instance.mesh.create_convex_shape()
+			if shape:
+				collision_shape.shape = shape
+				collision_shape.disabled = false
+		else:
+			collision_shape.shape = null
+			collision_shape.disabled = true
 	
 	chunk_updated.emit()
 

@@ -6,13 +6,30 @@ class_name GrassSpawner
 var voxel_data: Object  # VoxelData reference
 var grass_materials: Dictionary = {}
 var grass_mesh: Mesh
-var grass_instances: Array[Node3D] = []
+var grass_mesh_short: Mesh
+var grass_multimeshes: Dictionary = {}
+var grass_multimesh_nodes: Array[MultiMeshInstance3D] = []
 
 # Grass spawning
 const GRASS_SPAWN_RATE: float = 1.0  # 1.0 = 100%, 0.5 = 50%, etc.
 const GRASS_DENSITY_MULTIPLIER: float = 3.0  # Spawn multiple instances per surface
 const TAPER_RADIUS: float = 45.0  # Radius from center where density is full
 const TAPER_FALLOFF: float = 25.0  # Distance over which density tapers to edges
+
+# Grass height + distribution
+const GRASS_HEIGHT_NORMAL: float = 1.0
+const GRASS_HEIGHT_SHORT: float = 0.2
+const SHORT_GRASS_PROBABILITY: float = 0.85
+const FLOWER_VARIANT_PROBABILITY: float = 0.08
+
+# Density + variability
+const CORNER_OFFSET: float = 0.35
+const INSTANCE_SCALE_MIN: float = 0.85
+const INSTANCE_SCALE_MAX: float = 1.2
+
+# MultiMesh capacity controls
+const MULTIMESH_GROW_STEP: int = 2048
+const MULTIMESH_MAX_INSTANCES: int = 100000
 
 # Wind data for animation coordination
 var wind_time: float = 0.0
@@ -51,12 +68,21 @@ func _ready() -> void:
 		return
 	print("  ✅ Materials ready")
 	
-	print("\n  Step 4: Generate grass mesh...")
-	grass_mesh = GrassMeshGenerator.generate_grass_mesh(2.0)
+	print("\n  Step 4: Generate grass meshes...")
+	grass_mesh = GrassMeshGenerator.generate_grass_mesh(GRASS_HEIGHT_NORMAL)
 	if grass_mesh == null:
 		printerr("  ❌ Grass mesh generation failed!")
 		return
-	print("  ✅ Mesh generated: " + str(grass_mesh.get_surface_count()) + " surfaces")
+	print("  ✅ Normal grass mesh generated: " + str(grass_mesh.get_surface_count()) + " surfaces")
+	
+	grass_mesh_short = GrassMeshGenerator.generate_grass_mesh(GRASS_HEIGHT_SHORT)
+	if grass_mesh_short == null:
+		printerr("  ❌ Short grass mesh generation failed!")
+		return
+	print("  ✅ Short grass mesh generated: " + str(grass_mesh_short.get_surface_count()) + " surfaces")
+
+	print("\n  Step 4.5: Creating grass MultiMeshes...")
+	_create_grass_multimeshes()
 	
 	print("\n  Step 5: Creating test objects...")
 	
@@ -145,6 +171,7 @@ func spawn_grass_on_surface() -> void:
 	print("Pre-flight checks:")
 	print("  voxel_data: " + ("✅ OK (" + voxel_data.get_class() + ")" if voxel_data else "❌ NULL"))
 	print("  grass_mesh: " + ("✅ OK" if grass_mesh else "❌ NULL"))
+	print("  grass_mesh_short: " + ("✅ OK" if grass_mesh_short else "❌ NULL"))
 	print("  grass_materials.size(): " + str(grass_materials.size()))
 	
 	if not voxel_data:
@@ -154,14 +181,26 @@ func spawn_grass_on_surface() -> void:
 	if grass_mesh == null:
 		printerr("❌ Grass mesh not generated!")
 		return
+	if grass_mesh_short == null:
+		printerr("❌ Short grass mesh not generated!")
+		return
 	
 	if grass_materials.is_empty():
 		printerr("❌ No grass materials created!")
+		return
+
+	if grass_multimeshes.is_empty():
+		printerr("❌ Grass MultiMeshes not initialized!")
 		return
 	
 	print("✅ All pre-flight checks passed\n")
 	print("Scanning for dirt surfaces...")
 	print("  Grid: " + str(VoxelData.WIDTH) + "x" + str(VoxelData.DEPTH) + "x" + str(VoxelData.HEIGHT) + " voxels")
+
+	# Reset visible counts for a fresh spawn pass
+	for key in grass_multimeshes.keys():
+		var mm: MultiMesh = grass_multimeshes[key]
+		mm.visible_instance_count = 0
 	
 	var grass_count = 0
 	var dirt_count = 0
@@ -241,48 +280,82 @@ func spawn_grass_on_surface() -> void:
 	#print("  Time taken: " + str(spawn_time) + "ms")
 	#print("═" * 60 + "\n")
 
-## Spawn a single grass instance at voxel position
+## Spawn multiple grass instances at voxel position (one at each corner)
 func _spawn_grass_at(x: int, y: int, z: int) -> void:
 	if grass_materials.is_empty():
 		push_error("❌ No grass materials available!")
 		return
-	
-	# Create mesh instance for grass
-	var grass_instance = MeshInstance3D.new()
-	if grass_instance == null:
-		printerr("❌ Failed to create MeshInstance3D!")
-		return
-	
-	grass_instance.mesh = grass_mesh
-	if grass_instance.mesh == null:
-		printerr("❌ Failed to assign grass_mesh to instance!")
-		return
-	
-	# Select random material variant
-	var variant = randi() % grass_materials.size()
+
+	var base_pos = Vector3(x, y, z)
+	var corner_offsets = [
+		Vector3(-CORNER_OFFSET, 0.0, -CORNER_OFFSET),
+		Vector3(-CORNER_OFFSET, 0.0, CORNER_OFFSET),
+		Vector3(CORNER_OFFSET, 0.0, -CORNER_OFFSET),
+		Vector3(CORNER_OFFSET, 0.0, CORNER_OFFSET),
+	]
+
+	for offset in corner_offsets:
+		_spawn_grass_instance(base_pos + offset)
+
+func _spawn_grass_instance(position: Vector3) -> void:
+	# Select random material variant (flowers less common)
+	var variant = 0
+	if grass_materials.size() >= 3:
+		variant = 2 if randf() < FLOWER_VARIANT_PROBABILITY else (0 if randf() < 0.6 else 1)
+	else:
+		variant = randi() % grass_materials.size()
+
 	if variant not in grass_materials:
 		printerr("❌ Invalid variant " + str(variant) + ", available: " + str(grass_materials.keys()))
 		variant = 0
-	
-	grass_instance.material_override = grass_materials[variant]
-	
-	# Position at voxel center
-	grass_instance.position = Vector3(x, y, z)
-	
-	# Add to scene
-	add_child(grass_instance)
-	grass_instances.append(grass_instance)
+
+	# Choose mesh: mostly short grass, keep flowers/berries taller
+	var use_short = randf() < SHORT_GRASS_PROBABILITY
+	if variant == 2:
+		use_short = false
+
+	var key = _get_grass_key(variant, use_short)
+	if key not in grass_multimeshes:
+		printerr("❌ Grass MultiMesh missing for key " + str(key))
+		return
+
+	var multimesh: MultiMesh = grass_multimeshes[key]
+	var index = multimesh.visible_instance_count
+	if not _ensure_multimesh_capacity(multimesh, index + 1):
+		return
+	multimesh.visible_instance_count = index + 1
+
+	# Position + random rotation/scale
+	var scale = randf_range(INSTANCE_SCALE_MIN, INSTANCE_SCALE_MAX)
+	var basis = Basis()
+	basis = basis.rotated(Vector3.UP, randf_range(0.0, TAU))
+	basis = basis.scaled(Vector3(scale, scale, scale))
+	var transform = Transform3D(basis, position)
+	multimesh.set_instance_transform(index, transform)
+
+	# Custom data for color + variation
+	var color_jitter = Color(
+		randf_range(0.85, 1.15),
+		randf_range(0.85, 1.15),
+		randf_range(0.85, 1.15),
+		randf()
+	)
+	multimesh.set_instance_custom_data(index, color_jitter)
 
 func _process(_delta: float) -> void:
 	"""Process grass (wind is handled by shader using TIME)"""
 	wind_time += _delta  # Just track time for any future systems
 
 func get_grass_count() -> int:
-	return grass_instances.size()
+	var count = 0
+	for key in grass_multimeshes.keys():
+		var mm: MultiMesh = grass_multimeshes[key]
+		count += mm.instance_count
+	return count
 
 func get_grass_stats() -> Dictionary:
 	return {
-		"grass_instances": grass_instances.size(),
+		"grass_instances": get_grass_count(),
 		"material_variants": grass_materials.size(),
 		"wind_time": wind_time,
 		"wind_direction": wind_direction,
@@ -290,7 +363,58 @@ func get_grass_stats() -> Dictionary:
 
 ## Clear all grass
 func clear_grass() -> void:
-	for grass in grass_instances:
-		grass.queue_free()
-	grass_instances.clear()
+	for node in grass_multimesh_nodes:
+		node.queue_free()
+	grass_multimesh_nodes.clear()
+	grass_multimeshes.clear()
 	print("🧹 Grass cleared")
+
+func _ensure_multimesh_capacity(multimesh: MultiMesh, required: int) -> bool:
+	if required <= multimesh.instance_count:
+		return true
+
+	var new_count = int(ceil(float(required) / float(MULTIMESH_GROW_STEP))) * MULTIMESH_GROW_STEP
+	new_count = min(new_count, MULTIMESH_MAX_INSTANCES)
+
+	if new_count <= multimesh.instance_count:
+		return required <= multimesh.instance_count
+
+	if new_count < required:
+		printerr("❌ Grass MultiMesh capacity exceeded (" + str(required) + "/" + str(MULTIMESH_MAX_INSTANCES) + ")")
+		return false
+
+	multimesh.instance_count = new_count
+	return true
+
+func _create_grass_multimeshes() -> void:
+	# Clean up existing
+	for node in grass_multimesh_nodes:
+		node.queue_free()
+	grass_multimesh_nodes.clear()
+	grass_multimeshes.clear()
+
+	for variant in grass_materials.keys():
+		_create_grass_multimesh(variant, true)
+		_create_grass_multimesh(variant, false)
+
+func _create_grass_multimesh(variant: int, use_short: bool) -> void:
+	var mm = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.instance_count = 0
+
+	var node = MultiMeshInstance3D.new()
+	if node == null:
+		printerr("❌ Failed to create MultiMeshInstance3D!")
+		return
+
+	mm.mesh = grass_mesh_short if use_short else grass_mesh
+	node.multimesh = mm
+	node.material_override = grass_materials[variant]
+
+	add_child(node)
+	grass_multimesh_nodes.append(node)
+	grass_multimeshes[_get_grass_key(variant, use_short)] = mm
+
+func _get_grass_key(variant: int, use_short: bool) -> String:
+	return str(variant) + ("_short" if use_short else "_tall")

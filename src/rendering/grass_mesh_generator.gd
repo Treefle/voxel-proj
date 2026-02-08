@@ -1,10 +1,10 @@
-# Generates grass meshes as two perpendicular quads (X-cross pattern)
+# Generates grass meshes as multiple intersecting vertical quads
 extends Object
 class_name GrassMeshGenerator
 
-## Create a grass mesh as two perpendicular planes
+## Create a grass mesh as multiple evenly distributed planes
 ## Returns: ArrayMesh with grass geometry
-static func generate_grass_mesh(height_multiplier: float = 1.0) -> ArrayMesh:
+static func generate_grass_mesh(height_multiplier: float = 0.02) -> ArrayMesh:
 	print("🧟 GrassMeshGenerator.generate_grass_mesh() called with height_multiplier=" + str(height_multiplier))
 	var surface_tool = SurfaceTool.new()
 	surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -14,17 +14,18 @@ static func generate_grass_mesh(height_multiplier: float = 1.0) -> ArrayMesh:
 	var voxel_size = 1.0
 	var grass_height = voxel_size * height_multiplier
 	
-	# Generate two perpendicular planes (X-cross pattern)
-	# Plane 1: X-Z aligned (facing north/south)
+	# Generate eight evenly distributed planes (4 per half-circle)
 	var vertex_count = 0
-	print("  Adding plane 1 (X-Z aligned)...")
-	vertex_count = _add_grass_plane(surface_tool, Vector3(0, 0, 1), grass_height, vertex_count)
-	print("    Plane 1 complete, vertex_count=" + str(vertex_count))
-	
-	# Plane 2: perpendicular to plane 1 (facing east/west)
-	print("  Adding plane 2 (X-Y aligned)...")
-	vertex_count = _add_grass_plane(surface_tool, Vector3(1, 0, 0), grass_height, vertex_count)
-	print("    Plane 2 complete, vertex_count=" + str(vertex_count))
+	var planes_per_half = 4
+	var total_planes = planes_per_half * 2
+	var angle_step = PI / float(planes_per_half)  # 180° / 4 = 45°
+	print("  Adding " + str(total_planes) + " planes (" + str(planes_per_half) + " per half-circle)...")
+	for i in range(total_planes):
+		var angle = angle_step * i
+		var direction = Vector3(cos(angle), 0, sin(angle)).normalized()
+		print("    Adding plane " + str(i + 1) + " at angle " + str(rad_to_deg(angle)) + "°...")
+		vertex_count = _add_grass_plane(surface_tool, direction, grass_height, vertex_count)
+		print("      Plane " + str(i + 1) + " complete, vertex_count=" + str(vertex_count))
 	
 	print("  Committing surface tool...")
 	var array_mesh = surface_tool.commit()
@@ -41,11 +42,10 @@ static func _add_grass_plane(surface_tool: SurfaceTool, direction: Vector3, heig
 	var voxel_size = 1.0
 	var half_size = voxel_size / 2.0
 	
-	# Determine the right vector perpendicular to direction
-	var right: Vector3
-	if abs(direction.x) > 0.1:  # Plane faces X direction
-		right = Vector3(0, 0, 1)
-	else:  # Plane faces Z direction
+	# Ensure direction is normalized and compute right vector perpendicular to it
+	var normal = direction.normalized()
+	var right = normal.cross(Vector3.UP).normalized()
+	if right.length() == 0.0:
 		right = Vector3(1, 0, 0)
 	
 	# Create the 4 vertices of the quad
@@ -59,7 +59,7 @@ static func _add_grass_plane(surface_tool: SurfaceTool, direction: Vector3, heig
 	var v3 = base_pos + Vector3(0, height, 0)
 	
 	# Normal facing direction
-	var normal = direction.cross(Vector3.UP).normalized()
+	# (Plane is vertical, facing outward along direction)
 	
 	# Add vertices with UV coordinates
 	# Front face

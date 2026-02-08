@@ -6,14 +6,17 @@ render_mode cull_disabled, unshaded, blend_mix;
 uniform sampler2D albedo_texture : hint_default_white;
 uniform sampler2D leaf_texture : hint_default_white; // Texture for dense leaf pattern
 
+// Alpha scissor threshold for leaf cutout
+uniform float alpha_scissor_threshold : hint_range(0.0, 1.0) = 0.2;
+
 // Wind animation parameters
 uniform float wind_strength : hint_range(0.0, 2.0) = 0.4;
 uniform float wind_speed : hint_range(0.0, 5.0) = 0.3;
 uniform float wind_frequency : hint_range(0.0, 2.0) = 0.2;
 
 // Color randomization parameters
-uniform float color_variation : hint_range(0.0, 1.0) = 0.3;
-uniform vec3 base_color : hint_color = vec3(0.35, 0.55, 0.28);
+uniform float color_variation : hint_range(0.0, 1.0) = 0.5;
+uniform vec3 base_color = vec3(0.35, 0.55, 0.28);
 
 void vertex() {
 	// Get world position for wind calculation
@@ -37,11 +40,8 @@ void fragment() {
 	vec4 leaf_sample = texture(leaf_texture, UV);
 	float leaf_density = leaf_sample.r; // Use red channel for density
 	
-	// Create alpha based on texture density
-	float alpha = leaf_density * 0.7; // Adjust transparency
-	
-	// Base tree leaf color - natural forest green
-	vec3 base_color = vec3(0.35, 0.55, 0.28);
+	// Create alpha based on texture density and alpha channel
+	float alpha = max(leaf_sample.a, leaf_density);
 	
 	// Procedural color variation based on world position
 	vec3 world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -62,6 +62,11 @@ void fragment() {
 	);
 	
 	vec3 final_color = base_color * color_shift;
+
+	// Additional hue tint variation for more visual diversity
+	float hue_noise = sin(world_pos.x * 0.05 + world_pos.z * 0.07 + world_pos.y * 0.09) * 0.5 + 0.5;
+	vec3 hue_tint = mix(vec3(0.88, 0.98, 0.84), vec3(1.12, 1.02, 0.90), hue_noise);
+	final_color *= hue_tint;
 	
 	// Add overall brightness variation based on position for depth
 	float brightness_var = sin(world_pos.x * 0.1) * cos(world_pos.z * 0.1) * 0.08;
@@ -70,6 +75,10 @@ void fragment() {
 	// Ensure colors stay bright and green (prevent black)
 	final_color = max(final_color, vec3(0.25, 0.40, 0.15));
 	
+	if (alpha < alpha_scissor_threshold) {
+		discard;
+	}
+
 	ALBEDO = final_color;
 	ALPHA = alpha;
 	
